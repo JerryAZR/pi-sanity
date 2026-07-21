@@ -7,11 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-- **Confirmation dialog simplified to 3 options:** `Allow`, `Block — agent continues its turn`, and `Block with reason…`. The previous `Block & stop — I'll explain in chat` option is removed.
+## [0.5.0] - 2026-07-21
 
 ### Added
-- **`Block with reason…`** opens a free-text input where the user can type a custom rejection message, sent to the agent verbatim as the block reason. Esc or empty submit falls back to the default `"… (blocked by user)"` reason — the operation stays blocked either way. No timeout on the input (it's opt-in; a user who walked away won't choose it).
+- **Config-driven tool rules (`[tools]` section).** Tool interception is no longer hardcoded to `read`/`write`/`edit`/`bash`. A new `[tools]` config section maps Pi tool names to parameter checks (`read`/`write`/`bash`), so custom tools that touch files can be covered by config. Exact tool-name matching via a map; later rules overwrite earlier ones (last-match-wins). Multi-parameter and array-valued parameters aggregate strictest-wins. The built-in defaults for `read`/`write`/`edit`/`bash` are now explicit config entries, fully visible in the default config.
+- **`Block with reason…`** opens a free-text input where the user can type a custom rejection message, sent to the agent verbatim as the block reason. Esc or empty submit falls back to the default `"… (blocked by user)"` reason - the operation stays blocked either way. No timeout on the input (it's opt-in; a user who walked away won't choose it).
+
+### Changed
+- **Confirmation dialog simplified to 3 options:** `Allow`, `Block - agent continues its turn`, and `Block with reason…`. The previous `Block & stop - I'll explain in chat` option is removed.
+- **Action aggregation extracted to `src/action-utils.ts`.** `stricterAction` and `aggregateResults` are now shared by `checker-bash.ts`, `pre-check.ts`, and the new `tool-checker.ts`, removing triplicated logic.
+- **Ask-dialog action details are generated generically** from the matched tool rule instead of a hardcoded per-tool switch.
+
+### Fixed
+- **`validate.js` converted to ESM.** The config validation script used CommonJS `require()`, which failed at runtime because `package.json` declares `"type": "module"`. Converted to static ESM imports.
 
 ## [0.4.2] - 2026-05-22
 
@@ -132,9 +140,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 350+ test cases covering core functionality
 - Comprehensive documentation (README, CONFIG.md, LIMITATIONS.md)
 
-[Unreleased]: https://github.com/JerryAZR/pi-sanity/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/JerryAZR/pi-sanity/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/JerryAZR/pi-sanity/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/JerryAZR/pi-sanity/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/JerryAZR/pi-sanity/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/JerryAZR/pi-sanity/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/JerryAZR/pi-sanity/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/JerryAZR/pi-sanity/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/JerryAZR/pi-sanity/compare/v0.2.0...v0.2.1
