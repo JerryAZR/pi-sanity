@@ -2,10 +2,11 @@
 
 ## Overview
 
-Configuration controls **what actions to take** when checks are triggered. It is organized into two domains that work together:
+Configuration controls **what actions to take** when checks are triggered. It is organized into three domains that work together:
 
-- **Path Permissions** (`permissions.*`) — defines which files/directories are safe to read or write. Deletion is a write operation (it modifies the parent directory) and is checked against `permissions.write`.
-- **Command Rules** (`commands`) — describes what each bash command does (which arguments are reads, which are writes, which flags are dangerous). Command rules **do not directly allow/deny file access**; they tell the system **which path permission to consult**.
+- **Path Permissions** (`permissions.*`) - defines which files/directories are safe to read or write. Deletion is a write operation (it modifies the parent directory) and is checked against `permissions.write`.
+- **Command Rules** (`commands`) - describes what each bash command does (which arguments are reads, which are writes, which flags are dangerous). Command rules **do not directly allow/deny file access**; they tell the system **which path permission to consult**.
+- **Tool Rules** (`tools`) - maps Pi tool names to the parameter checks that should run against them. This is what connects tools like `read`, `write`, `edit`, and `bash` to the permission/command domains. Without a tool rule, a tool is not intercepted at all.
 
 ### How the two domains interact
 
@@ -348,6 +349,104 @@ If any check produces `deny`, the result is `deny`. If the highest is `ask`, the
 - Rule: `names = ["shutdown"]`, `action = "deny"`
 - No `positionals`, `options`, `flags`, or `pre_checks` declared → `action` applies directly
 - Result: **deny**
+
+---
+
+## Part 3: Tool Rules
+
+Tool rules map **Pi tool names** to the **parameter checks** that should run. This is the bridge between a tool call (e.g. the `read` tool with input `{ path: "~/.ssh/id_rsa" }`) and the permission/command domains defined above.
+
+Without a tool rule, a tool is **not intercepted** - it passes through untouched. The built-in default config declares rules for `read`, `write`, `edit`, and `bash`, which is what gives those tools their sanity-checking behavior.
+
+### Why tool rules exist
+
+The same permission domains (`permissions.read`, `permissions.write`, `commands`) are reusable. A custom tool that mutates files - say a `copy` tool with `source` and `destination` parameters - can be covered by declaring a tool rule that checks `source` against `permissions.read` and `destination` against `permissions.write`. No new permission logic is needed.
+
+### Rule Schema
+
+```toml
+[[tools.rules]]
+names = ["copy"]
+checks = [
+  { param = "source", check = "read" },
+  { param = "destination", check = "write" },
+]
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `names` | string[] | Yes | One or more tool names this rule applies to. Exact match only (no prefix matching). |
+| `checks` | inline table[] | Yes | Parameter checks to run. Each `{ param, check }` maps a tool input parameter to a permission domain. |
+
+Each `check` entry:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `param` | string | Yes | The input parameter name to inspect on the tool call (e.g. `"path"`, `"command"`, `"source"`). |
+| `check` | string | Yes | Which permission domain to consult: `"read"`, `"write"`, or `"bash"`. `"read"`/`"write"` consult `permissions.*`; `"bash"` consults the `commands` rules. |
+
+### Matching
+
+Tool names are matched **exactly**. Unlike command rules (which use prefix matching), a tool rule for `"read"` does **not** match a tool named `read_file`. This avoids accidental matches on arbitrary tool names.
+
+### Last match wins
+
+Rules are processed in **array order**; for a given tool name, the **last** rule that names it wins. This applies across config layers too: a project config rule for `read` overrides the built-in default rule for `read`.
+
+```toml
+# Override the built-in read rule to also check a different parameter
+[[tools.rules]]
+names = ["read"]
+checks = [{ param = "file", check = "read" }]
+```
+
+### Parameter value handling
+
+The value of `input[param]` may be:
+- A **string** - checked directly.
+- An **array of strings** - each element is checked independently.
+- **Missing, empty, or non-string** - that check is skipped (pass-through for that parameter). The framework is expected to validate required arguments before the tool runs.
+
+### Result aggregation
+
+When a tool has multiple checks (or an array-valued parameter producing multiple values), the results are aggregated with **strictest wins** (`deny` > `ask` > `allow`). Only non-`allow` results contribute reasons; an all-`allow` result collapses to a single `allow`.
+
+### Built-in defaults
+
+The shipped default config declares:
+
+```toml
+[[tools.rules]]
+names = ["read"]
+checks = [{ param = "path", check = "read" }]
+
+[[tools.rules]]
+names = ["write", "edit"]
+checks = [{ param = "path", check = "write" }]
+
+[[tools.rules]]
+names = ["bash"]
+checks = [{ param = "command", check = "bash" }]
+```
+
+These are **not hardcoded** - they are ordinary config entries in the default config file. You can override or remove them in your own config.
+
+### Example: covering a custom tool
+
+```toml
+# A hypothetical "copy" tool with source (read) and destination (write) params
+[[tools.rules]]
+names = ["copy"]
+checks = [
+  { param = "source", check = "read" },
+  { param = "destination", check = "write" },
+]
+
+# A tool that takes multiple paths to delete (array-valued param)
+[[tools.rules]]
+names = ["delete_many"]
+checks = [{ param = "paths", check = "write" }]
+```
 
 ---
 

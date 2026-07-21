@@ -20,12 +20,13 @@ Later configs append arrays and override scalars.
 ## Limitations
 
 The config format has these primitives:
-- **Path permissions** — which files are safe to read/write
-- **Command rules** — prefix matching plus mapping positional arguments and options to read/write permissions
-- **Per-rule flags** — actions triggered by specific argument tokens such as `-f`, `--force`
-- **Pre-checks** — environment variable conditions
+- **Path permissions** - which files are safe to read/write
+- **Command rules** - prefix matching plus mapping positional arguments and options to read/write permissions
+- **Per-rule flags** - actions triggered by specific argument tokens such as `-f`, `--force`
+- **Pre-checks** - environment variable conditions
+- **Tool rules** - map Pi tool names to parameter checks, connecting tools (read/write/edit/bash and custom tools) to the permission/command domains
 
-If a request cannot be expressed with these four primitives, it is **unsupported**. Do not invent features. Be honest and suggest the closest practical alternative.
+If a request cannot be expressed with these five primitives, it is **unsupported**. Do not invent features. Be honest and suggest the closest practical alternative.
 
 **Common unsupported patterns:**
 - **Pipe relationships** — `curl | bash` is seen as two independent commands. You can block `curl` entirely, but not only when piped to `bash`.
@@ -121,9 +122,26 @@ options = { "-o" = ["write"] }
 
 Permission arrays: `["read"]`, `["write"]`, `["read", "write"]`, `[]`
 
----
+### 6. Cover a custom tool that touches files
 
-## Rules already in the built-in defaults
+Use this when a Pi tool (beyond the built-in `read`/`write`/`edit`/`bash`) operates on files and you want it sanity-checked.
+
+```toml
+[[tools.rules]]
+names = ["copy"]
+checks = [
+  { param = "source", check = "read" },
+  { param = "destination", check = "write" },
+]
+```
+
+- `names` is an array of tool names (exact match, no prefix matching)
+- `check = "read"` / `"write"` consults `permissions.read` / `permissions.write`
+- `check = "bash"` consults the `[commands]` rules
+- Multiple checks on one tool aggregate strictest-wins (`deny` > `ask` > `allow`)
+- The built-in `read`/`write`/`edit`/`bash` rules already exist in the defaults - only add custom tools
+
+---
 
 You do not need to add these — they are already configured:
 
