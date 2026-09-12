@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
+import * as os from "node:os";
+import * as path from "node:path";
 import extension from "../../../extension.js";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -57,6 +59,69 @@ function createMockContext(hasUI = true): any {
 }
 
 describe("extension tool interception", () => {
+  describe("POSIX /tmp path rewrite", () => {
+    it("should rewrite /tmp on the write tool on win32 and allow it", async () => {
+      const { pi } = createMockPi();
+      extension(pi as ExtensionAPI);
+
+      const event = {
+        toolName: "write",
+        input: { path: "/tmp/probe.txt", content: "x" },
+      };
+      const result = await pi.__simulateToolCall(event, createMockContext());
+
+      assert.strictEqual(result, undefined, "should allow");
+      if (process.platform === "win32") {
+        assert.strictEqual(
+          event.input.path,
+          path.join(os.tmpdir(), "probe.txt"),
+        );
+      } else {
+        assert.strictEqual(event.input.path, "/tmp/probe.txt");
+      }
+    });
+
+    it("should rewrite /tmp on the read tool on win32 (cross-surface consistency)", async () => {
+      const { pi } = createMockPi();
+      extension(pi as ExtensionAPI);
+
+      const event = { toolName: "read", input: { path: "/tmp/probe.txt" } };
+      const result = await pi.__simulateToolCall(event, createMockContext());
+
+      assert.strictEqual(result, undefined, "should allow");
+      if (process.platform === "win32") {
+        assert.strictEqual(
+          event.input.path,
+          path.join(os.tmpdir(), "probe.txt"),
+        );
+      } else {
+        assert.strictEqual(event.input.path, "/tmp/probe.txt");
+      }
+    });
+
+    it("should never rewrite bash tool input (Git Bash maps /tmp itself)", async () => {
+      const { pi } = createMockPi();
+      extension(pi as ExtensionAPI);
+
+      const event = { toolName: "bash", input: { command: "echo hi > /tmp/probe.txt" } };
+      const result = await pi.__simulateToolCall(event, createMockContext());
+
+      assert.strictEqual(result, undefined, "should allow");
+      assert.strictEqual(event.input.command, "echo hi > /tmp/probe.txt");
+    });
+
+    it("should not touch non-/tmp paths", async () => {
+      const { pi } = createMockPi();
+      extension(pi as ExtensionAPI);
+
+      const event = { toolName: "write", input: { path: "notes.txt", content: "x" } };
+      const result = await pi.__simulateToolCall(event, createMockContext());
+
+      assert.strictEqual(result, undefined, "should allow");
+      assert.strictEqual(event.input.path, "notes.txt");
+    });
+  });
+
   describe("registration", () => {
     it("should register for tool_call, tool_result and session_start events", () => {
       const { pi, calls } = createMockPi();

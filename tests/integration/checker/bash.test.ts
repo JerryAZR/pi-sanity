@@ -88,6 +88,15 @@ describe("checkBash with default config", () => {
       const result = checkBash("rm /etc/config", config);
       assert.strictEqual(result.action, "deny");
     });
+
+    it("should report the deny reason once when multiple paths are outside allowed regions", () => {
+      const result = checkBash("rm /etc/hosts /etc/passwd /etc/group", config);
+      assert.strictEqual(result.action, "deny");
+      assert.strictEqual(
+        result.reason,
+        "Writing outside allowed locations requires explicit permission",
+      );
+    });
   });
 
   describe("parse errors", () => {
@@ -139,6 +148,47 @@ describe("checkBash with default config", () => {
   describe("redirections", () => {
     it("should allow redirect to /dev/null", () => {
       const result = checkBash("echo test >/dev/null", config);
+      assert.strictEqual(result.action, "allow");
+    });
+
+    it("should allow redirect to /tmp", () => {
+      const result = checkBash("echo test > /tmp/output.log", config);
+      assert.strictEqual(result.action, "allow");
+    });
+
+    it("should deny redirect escaping /tmp via traversal", () => {
+      const result = checkBash("echo test > /tmp/../etc/x", config);
+      assert.strictEqual(result.action, "deny");
+    });
+
+    it("should check bare statement redirects with the tracked cwd", () => {
+      const result = checkBash("cd /etc; > stamp", config);
+      assert.strictEqual(result.action, "deny");
+    });
+
+    it("should allow bare statement redirects in CWD", () => {
+      const result = checkBash("> out.txt", config);
+      assert.strictEqual(result.action, "allow");
+    });
+
+    describe("nested commands in expansions", () => {
+      it("should extract commands from parameter-expansion defaults", () => {
+        const result = checkBash("echo ${A:-$(rm /etc/passwd)} > log.txt", config);
+        assert.strictEqual(result.action, "deny");
+        assert.ok(result.reason?.includes("outside allowed"),
+          "deny must come from the path check, not a parse error");
+      });
+
+      it("should extract commands from slice offsets", () => {
+        const result = checkBash("echo ${VAR:$(rm /etc/passwd):2} > log.txt", config);
+        assert.strictEqual(result.action, "deny");
+        assert.ok(result.reason?.includes("outside allowed"),
+          "deny must come from the path check, not a parse error");
+      });
+    });
+
+    it("should allow .git paths under /tmp (git protection is CWD-scoped by design; temp is trusted space)", () => {
+      const result = checkBash("echo test > /tmp/repo/.git/config", config);
       assert.strictEqual(result.action, "allow");
     });
 

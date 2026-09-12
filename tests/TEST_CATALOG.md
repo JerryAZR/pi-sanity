@@ -2,6 +2,11 @@
 
 This document catalogs ALL tests in the project, organized for refactoring.
 
+> **Snapshot note:** This catalog reflects the 2025-04 test refactor and may lag
+> behind recent additions (e.g. `tmp-rewrite`, `cd-tracking`, `quoted-paths`,
+> `git-protection` scenario suites). Treat `npm test` and the test files as the
+> source of truth.
+
 ## Test Inventory by File
 
 ### 1. checker-read.test.ts (8 tests)

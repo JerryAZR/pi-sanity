@@ -98,7 +98,8 @@ export function normalizeSeparators(input: string): string {
  */
 export function stripDriveLetter(input: string): string {
   // Match Windows drive letter pattern (e.g., C:, D:, etc.)
-  return input.replace(/^[a-zA-Z]:(?=\/)/, "");
+  // "C:/path" -> "/path"; a bare drive root "C:" or "C:/" -> "/"
+  return input.replace(/^[a-zA-Z]:(?=\/)/, "").replace(/^[a-zA-Z]:$/, "/");
 }
 
 /**
@@ -143,15 +144,15 @@ export function preprocessPath(
     result = normalizeSeparators(result);
   }
 
-  // Step 7: Strip trailing slashes (except for root "/")
+  // Step 7: Strip Windows drive letters for cross-platform consistency
+  // C:/path becomes /path; a bare drive root (C: or C:/) becomes /
+  result = stripDriveLetter(result);
+
+  // Step 8: Strip trailing slashes (except for root "/")
   // This ensures consistent behavior across platforms
   if (result.length > 1 && result.endsWith("/")) {
     result = result.slice(0, -1);
   }
-
-  // Step 8: Strip Windows drive letters for cross-platform consistency
-  // C:/path becomes /path, matching Unix-style paths
-  result = stripDriveLetter(result);
 
   return result;
 }

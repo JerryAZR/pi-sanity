@@ -47,6 +47,8 @@ Out of the box, Pi-Sanity provides sensible defaults:
 
 Deletion is checked against **write** permissions (deleting a file modifies its parent directory). There is no separate `permissions.delete` section. |
 
+Temp-file permissions cover the system temp directory and POSIX-style `/tmp` on all platforms (on Windows, pi's bash runs Git Bash, which maps `/tmp` to `%TEMP%`; the `read`/`write`/`edit` tools rewrite `/tmp/...` paths to the real temp dir for consistency). |
+
 ### Command Rules
 
 - **Safe commands** (`cat`, `grep`, `cp`, `mv`, `rm`): Allowed with path checking

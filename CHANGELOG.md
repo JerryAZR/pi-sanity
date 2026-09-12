@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-09-12
+
+### Added
+- **`cd` tracking in bash analysis.** Compound commands now resolve relative paths against the working directory that will actually be in effect, not the process CWD. `cd /etc && rm conf` is correctly denied. Sequences (`&&`, `||`, `;`) and control-flow branches are followed sequentially (a cd affects everything after it, even if a branch might not run); subshells `( )`, command/process substitutions, pipeline segments, background jobs, function definitions, and `coproc` bodies are isolated so their cd never leaks out (real bash semantics). Untrackable targets (`cd -`, `cd $VAR`) fall back to the previous CWD-based behavior; a later absolute `cd` re-anchors tracking. `cd` flags (`-L`/`-P`/`-e`), bare `cd` (home), and `--` are handled.
+- **POSIX `/tmp` treated as temp on all platforms.** `{{TMPDIR}}/**` allow now also covers literal `/tmp/**`: pi's bash tool runs Git Bash on Windows, which maps `/tmp` to `%TEMP%`, and `/tmp` is a real temp dir on Linux/macOS (including WSL, where it correctly stays un-rewritten).
+- **Windows: `/tmp` path rewriting for file tools.** `read`/`write`/`edit` inputs rewrite POSIX-style `/tmp/...` to the real temp dir before checking (in-place tool-call mutation), mirroring Git Bash semantics — so an agent that writes `/tmp/foo` via bash and reads it back via the read tool finds the same file. Bash input is never rewritten. Traversal (`/tmp/../etc/x`) never rewrites.
+- **`git push --force-with-lease` now asks** for confirmation, like `--force` and `-f`.
+
+### Fixed
+- **Security: quoted paths bypassed path checks.** `rm "/etc/passwd"` was treated as a CWD-relative path and allowed. The walker now reconstructs each word's value with real bash quoting semantics (quotes are syntax, not content), including inner splicing (`pre"fix"post` → `prefixpost`). Applies to command names, arguments, and redirect targets; quoted flags (`git push "--force"`) now match rules too.
+- **Security: bare redirects were never path-checked.** `> /etc/passwd` (redirect with no command) produced no checkable command and was allowed. Nameless commands carrying redirects are now extracted and checked.
+- **Duplicate reasons in aggregated messages.** Multiple paths failing with the same reason no longer repeat it N times (`Writing outside allowed locations...; Writing outside allowed locations...` → shown once).
+- **Drive-root normalization.** `cd /` followed by relative paths no longer degrades to a Windows drive-relative path; bare drive roots (`C:/`, `C:\`) normalize to `/`.
+
+### Changed
+- **unbash upgraded 2.2.0 → 4.0.11** (parser fixes, ANSI-C quoting, source maps). API changes are additive; walker output verified byte-identical on a regression corpus. Type imports now use the package root instead of a `node_modules` relative path.
+- Test suite grew to 464 tests; line coverage 93% (bash-walker 86%).
+
 ## [0.5.0] - 2026-07-21
 
 ### Added

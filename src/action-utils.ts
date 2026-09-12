@@ -23,7 +23,7 @@ export function stricterAction(a: Action, b: Action): Action {
 
 /**
  * Aggregate multiple check results into the strictest action.
- * Reasons are joined with "; " when present.
+ * Reasons are deduplicated (first-appearance order) and joined with "; ".
  */
 export function aggregateResults(results: CheckResult[]): CheckResult {
   if (results.length === 0) {
@@ -31,11 +31,13 @@ export function aggregateResults(results: CheckResult[]): CheckResult {
   }
 
   let strictest = results[0].action;
+  const seen = new Set<string>();
   const reasons: string[] = [];
 
   for (const result of results) {
     strictest = stricterAction(strictest, result.action);
-    if (result.reason) {
+    if (result.reason && !seen.has(result.reason)) {
+      seen.add(result.reason);
       reasons.push(result.reason);
     }
   }

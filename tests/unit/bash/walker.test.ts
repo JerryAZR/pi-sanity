@@ -251,4 +251,26 @@ describe("walkBash", () => {
       assert.ok(result.commands.some(c => c.name === "rm"), "MUST extract 'rm' from VAR=$(...)");
     });
   });
+
+  describe("quoted word handling", () => {
+    it("should strip double quotes from fully quoted args", () => {
+      const result = walkBash('rm "/a b"');
+      assert.deepStrictEqual(result.commands[0].args, ["/a b"]);
+    });
+
+    it("should strip single quotes from fully quoted args", () => {
+      const result = walkBash("rm 'c d'");
+      assert.deepStrictEqual(result.commands[0].args, ["c d"]);
+    });
+
+    it("should splice inner quotes (bash concatenation semantics)", () => {
+      const result = walkBash('echo pre"fix"post');
+      assert.deepStrictEqual(result.commands[0].args, ["prefixpost"]);
+    });
+
+    it("should unquote redirect targets", () => {
+      const result = walkBash('echo hi > "/etc/out"');
+      assert.strictEqual(result.commands[0].redirects[0].target, "/etc/out");
+    });
+  });
 });

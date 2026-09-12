@@ -62,6 +62,26 @@ describe("aggregateResults", () => {
     assert.ok(result.reason?.includes("second"));
     assert.ok(result.reason?.includes("; "));
   });
+  it("should deduplicate identical reasons", () => {
+    const result = aggregateResults([
+      { action: "deny", reason: "same reason" },
+      { action: "deny", reason: "same reason" },
+      { action: "deny", reason: "same reason" },
+    ]);
+    assert.strictEqual(result.action, "deny");
+    assert.strictEqual(result.reason, "same reason");
+  });
+
+  it("should keep distinct reasons in first-appearance order, dropping duplicates", () => {
+    const result = aggregateResults([
+      { action: "deny", reason: "a" },
+      { action: "deny", reason: "b" },
+      { action: "deny", reason: "a" },
+      { action: "ask", reason: "b" },
+    ]);
+    assert.strictEqual(result.reason, "a; b");
+  });
+
   it("should return allow with no reason when all results allow", () => {
     const result = aggregateResults([
       { action: "allow" },

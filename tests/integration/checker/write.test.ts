@@ -47,6 +47,16 @@ describe("checkWrite with default config", () => {
       const result = checkWrite(`${tmpdir}/.hidden`, config);
       assert.strictEqual(result.action, "allow");
     });
+
+    it("should allow POSIX-style /tmp paths (Git Bash maps them to TMPDIR on Windows; real dir elsewhere)", () => {
+      const result = checkWrite("/tmp/output.log", config);
+      assert.strictEqual(result.action, "allow");
+    });
+
+    it("should deny traversal out of /tmp", () => {
+      const result = checkWrite("/tmp/../etc/passwd", config);
+      assert.strictEqual(result.action, "deny");
+    });
   });
 
   describe("git protection", () => {

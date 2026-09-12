@@ -52,6 +52,9 @@ These involve runtime state that may differ from check time:
 |---------|---------|---------------|
 | Symlinks | `rm ~/link-to-secret` | Intentional: if user created link in allowed path, they likely want to treat it as part of that path |
 | Environment variables in paths | `rm $SECRET_DIR/file` | Variables can change between check time and execution time |
+| Dynamic `cd` targets | `cd $DIR && rm file` | The directory cannot be known statically; affected paths fall back to process-CWD resolution |
+
+**Note on `cd` tracking:** Compound commands ARE tracked through `cd` (see changelog 0.6.0): `cd /etc && rm conf` is checked against `/etc/conf`. Sequences and branches are followed sequentially — the one unsound case is cd-into-restricted followed by a conditional cd-back-out, which is accepted as rare. Subshells, `$(...)`, pipelines, and background jobs never leak their `cd`. `cd -` and dynamic targets (`cd $VAR`) are untrackable and fall back to process-CWD resolution.
 
 **Note on Process Substitution:** Commands inside `<(cmd)` and `>(cmd)` CAN and SHOULD be extracted and checked via AST traversal. This is different from path resolution - it's command extraction.
 

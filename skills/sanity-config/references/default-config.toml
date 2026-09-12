@@ -41,7 +41,9 @@ action = "allow"
 # Write permissions: DENY-FIRST model
 # - Default: deny (catches all system directories automatically)
 # - Home: ask (bigger scope)
-# - CWD/TMPDIR: allow (smaller scope, listed AFTER home so it wins for paths inside CWD)
+# - CWD/TMPDIR/POSIX-tmp: allow (smaller scope, listed AFTER home so it wins for paths inside CWD).
+#   /tmp is allowed because pi's bash runs Git Bash, which maps /tmp to %TEMP%
+#   on Windows (and it is a real temp dir on Linux/macOS, incl. WSL).
 # - Git: ask (most specific, listed LAST so it wins over CWD for .git directories)
 [permissions.write]
 default = "deny"
@@ -58,7 +60,7 @@ action = "ask"
 reason = "Writing to home directory requires confirmation"
 
 [[permissions.write.overrides]]
-path = ["{{CWD}}/**", "{{TMPDIR}}/**"]
+path = ["{{CWD}}/**", "{{TMPDIR}}/**", "/tmp/**"]
 action = "allow"
 
 [[permissions.write.overrides]]
@@ -143,12 +145,13 @@ flags = [
   { flag = "--user", action = "deny", reason = "--user installs outside the virtual environment" }
 ]
 
-# git push --force: ask before rewriting history
+# git push --force / --force-with-lease: ask before rewriting history
 [[commands.rules]]
 names = ["git push"]
 flags = [
   { flag = "--force", action = "ask", reason = "Force push rewrites history" },
-  { flag = "-f", action = "ask", reason = "Force push rewrites history" }
+  { flag = "-f", action = "ask", reason = "Force push rewrites history" },
+  { flag = "--force-with-lease", action = "ask", reason = "Force push rewrites history" }
 ]
 
 # git clean --force: ask before removing untracked files

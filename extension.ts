@@ -6,9 +6,11 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import * as os from "node:os";
 import {
   checkToolCall,
   buildToolDetails,
+  rewriteToolPathParam,
   ConfigManager,
 } from "./src/index.js";
 import type { SanityConfig } from "./src/config-types.js";
@@ -67,6 +69,13 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("tool_call", async (event, ctx) => {
     const config = refreshConfig(ctx);
+
+    // Windows consistency fix: Git Bash maps /tmp to %TEMP% for bash
+    // commands, but the file tools would resolve "/tmp/foo" to C:\tmp\foo.
+    // Rewrite /tmp paths in tool inputs (in place, pre-check) so both
+    // surfaces agree that /tmp means the temp directory. Bash input is
+    // never touched — the shell does its own (correct) translation.
+    rewriteToolPathParam(event.toolName, event.input, os.tmpdir(), config);
 
     // Check against configured tool rules. Unlisted tools pass through.
     const result = checkToolCall(event.toolName, event.input, config);

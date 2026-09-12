@@ -4,6 +4,7 @@ import * as os from "node:os";
 import picomatch from "picomatch";
 import {
   preprocessConfigPattern,
+  stripDriveLetter,
   type PathContext,
 } from "../../../src/path-utils.js";
 
@@ -56,6 +57,12 @@ describe("preprocessConfigPattern", () => {
   it("should strip Windows drive letters", { skip: os.platform() !== 'win32' }, () => {
     const result = preprocessConfigPattern("C:\\Users\\file", testContext);
     assert.strictEqual(result, "/Users/file");
+  });
+
+  it("should normalize bare drive roots to /", { skip: os.platform() !== 'win32' }, () => {
+    assert.strictEqual(preprocessConfigPattern("C:/", testContext), "/");
+    assert.strictEqual(preprocessConfigPattern("C:\\", testContext), "/");
+    assert.strictEqual(stripDriveLetter("C:"), "/");
   });
 
   it("should normalize trailing slashes", () => {

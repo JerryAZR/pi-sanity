@@ -15,6 +15,7 @@ import {
   checkRead,
   checkWrite,
   getDefaultContext,
+  type PathContext,
 } from "./path-permission.js";
 import { evaluatePreChecks } from "./pre-check.js";
 import { clearlyNotAPath } from "./path-utils.js";
@@ -54,7 +55,8 @@ export function checkBash(command: string, config: SanityConfig): CheckResult {
     return { action: "allow" };
   }
 
-  const walkResult = walkBash(command);
+  const baseCtx = getDefaultContext();
+  const walkResult = walkBash(command, baseCtx);
 
   if (walkResult.errors && walkResult.errors.length > 0) {
     const errorMessages = walkResult.errors.map(e => e.message).join("; ");
@@ -66,7 +68,7 @@ export function checkBash(command: string, config: SanityConfig): CheckResult {
 
   const results: CheckResult[] = [];
   for (const cmd of walkResult.commands) {
-    results.push(checkSingleCommand(cmd, config));
+    results.push(checkSingleCommand(cmd, config, baseCtx));
   }
 
   if (results.length === 0) {
@@ -77,21 +79,26 @@ export function checkBash(command: string, config: SanityConfig): CheckResult {
 }
 
 /**
- * Check a single parsed command
+ * Check a single parsed command.
+ * The effective path context uses the command's tracked cwd (followed
+ * through cd by the walker) instead of the process cwd.
  */
 function checkSingleCommand(
   cmd: FoundCommand,
   config: SanityConfig,
+  baseCtx: PathContext,
 ): CheckResult {
   const commandName = cmd.name ?? "";
   const normalized = commandName + (cmd.args.length > 0 ? " " + cmd.args.join(" ") : "");
   const rule = findMatchingRule(normalized, config.commands.rules);
 
+  const ctx: PathContext = { ...baseCtx, cwd: cmd.cwd ?? baseCtx.cwd };
+
   const results: CheckResult[] = [];
 
   // If no rule matches, still check redirects (they have their own path permissions)
   if (!rule) {
-    const redirectResults = checkRedirects(cmd, config);
+    const redirectResults = checkRedirects(cmd, config, ctx);
     results.push(...redirectResults);
     if (results.length === 0) {
       return { action: config.commands.default_action };
@@ -128,7 +135,7 @@ function checkSingleCommand(
     if (cmd.dynamicIndices.has(originalIndex)) continue;
     const perms = rule.config.options![optName];
     for (const perm of perms) {
-      const res = checkPathWithPermission(value, perm, config);
+      const res = checkPathWithPermission(value, perm, config, ctx);
       if (res.action !== "allow") results.push(res);
     }
   }
@@ -151,14 +158,14 @@ function checkSingleCommand(
       if (cmd.dynamicIndices.has(originalIndex)) continue;
 
       for (const p of perm) {
-        const res = checkPathWithPermission(value, p, config);
+        const res = checkPathWithPermission(value, p, config, ctx);
         if (res.action !== "allow") results.push(res);
       }
     }
   }
 
   // 6. Redirects
-  const redirectResults = checkRedirects(cmd, config);
+  const redirectResults = checkRedirects(cmd, config, ctx);
   results.push(...redirectResults);
 
   // 7. If no specific checks applied, use rule's fallback action
@@ -179,9 +186,8 @@ function checkPathWithPermission(
   path: string,
   perm: string,
   config: SanityConfig,
+  ctx: PathContext,
 ): { action: Action; reason?: string } {
-  const ctx = getDefaultContext();
-
   if (clearlyNotAPath(path)) {
     return { action: "allow" };
   }
@@ -210,9 +216,9 @@ function checkPathWithPermission(
 function checkRedirects(
   cmd: FoundCommand,
   config: SanityConfig,
+  ctx: PathContext,
 ): { action: Action; reason?: string }[] {
   const results: { action: Action; reason?: string }[] = [];
-  const ctx = getDefaultContext();
 
   for (const redirect of cmd.redirects) {
     if (redirect.isInput) {

@@ -1,8 +1,21 @@
 /**
  * Bash AST walker - traverses unbash parse tree
  * Extracts commands and redirects for checking
+ *
+ * cd tracking: the walker threads a working-directory state through the
+ * AST so relative paths can be resolved where they will actually land.
+ * - Sequences (&&, ||, ;) and control-flow branches (if/while/for/case)
+ *   are followed sequentially: a cd affects everything after it, even if
+ *   a branch might not run (conservative over-approximation).
+ * - Subshells, command/process substitutions, pipeline segments,
+ *   background statements, function definitions, and coproc bodies are
+ *   isolated: their cd never leaks out (real bash semantics).
+ * - Untrackable cd (cd -, dynamic target like $VAR/$(...)) sets the state
+ *   to null; commands then fall back to the base context cwd (previous
+ *   behavior). A later absolute cd re-anchors tracking.
  */
 
+import * as os from "node:os";
 import { parse } from "unbash";
 import type {
   Script,
@@ -26,8 +39,11 @@ import type {
   ArithmeticExpression,
   CommandExpansionPart,
   ProcessSubstitutionPart,
+  DoubleQuotedChild,
+  AndOr,
   ParseError,
-} from "../node_modules/unbash/dist/types.d.ts";
+} from "unbash";
+import { preprocessRuntimePath, type PathContext } from "./path-utils.js";
 
 export interface WalkResult {
   commands: FoundCommand[];
@@ -42,6 +58,9 @@ export interface FoundCommand {
    * These are skipped during path checking but still count for positional indexing. */
   dynamicIndices: Set<number>;
   redirects: FoundRedirect[];
+  /** Working directory in effect when this command runs: tracked through
+   * cd, falls back to the walk context cwd when tracking is unavailable. */
+  cwd: string;
 }
 
 export interface FoundRedirect {
@@ -51,9 +70,74 @@ export interface FoundRedirect {
   isOutput: boolean;
 }
 
-export function walkBash(command: string): WalkResult {
+export function walkBash(command: string, context?: PathContext): WalkResult {
   const ast = parse(command);
   const commands: FoundCommand[] = [];
+
+  const baseCtx: PathContext = context ?? {
+    cwd: process.cwd(),
+    home: os.homedir(),
+    tmpdir: os.tmpdir(),
+  };
+
+  /** Tracked working directory; null = untrackable (fallback to baseCtx.cwd). */
+  let cwdState: string | null = baseCtx.cwd;
+
+  /** Run a sub-walk with an isolated copy of the cwd state; changes inside
+   * never leak out (subshells, substitutions, pipelines, background, ...). */
+  function isolated(run: () => void): void {
+    const saved = cwdState;
+    cwdState = saved === null ? null : saved;
+    try {
+      run();
+    } finally {
+      cwdState = saved;
+    }
+  }
+
+  /** cd flags per bash builtin: -L, -P, -e (and combinations). */
+  const CD_FLAGS = /^-[LPe]+$/;
+
+  /** A syntactically absolute target (POSIX root, ~, or Windows drive). */
+  function isAbsoluteTarget(t: string): boolean {
+    return t.startsWith("/") || t.startsWith("~") || /^[a-zA-Z]:[\\/]/.test(t);
+  }
+
+  /** Update the tracked cwd for a `cd` command that is about to run. */
+  function applyCd(cmd: FoundCommand): void {
+    // Find the target: first non-flag argument ("--" ends options).
+    let target: string | undefined;
+    let targetIdx = -1;
+    let optsEnded = false;
+    for (let i = 0; i < cmd.args.length; i++) {
+      const a = cmd.args[i];
+      if (!optsEnded) {
+        if (a === "--") { optsEnded = true; continue; }
+        if (CD_FLAGS.test(a)) continue;
+      }
+      target = a;
+      targetIdx = i;
+      break;
+    }
+
+    if (target === undefined) {
+      cwdState = baseCtx.home; // bare `cd` goes home
+      return;
+    }
+    if (target === "-") {
+      cwdState = null; // OLDPWD is unknowable statically
+      return;
+    }
+    if (cmd.dynamicIndices.has(targetIdx)) {
+      cwdState = null; // dynamic target ($VAR, $(...))
+      return;
+    }
+    if (cwdState === null && !isAbsoluteTarget(target)) {
+      return; // relative target while untrackable: stay untrackable
+    }
+    const effective = cwdState ?? baseCtx.cwd;
+    cwdState = preprocessRuntimePath(target, { ...baseCtx, cwd: effective });
+  }
 
   function walk(node: Node | Script | null): void {
     if (!node) return;
@@ -75,16 +159,31 @@ export function walkBash(command: string): WalkResult {
             args: [],
             dynamicIndices: new Set(),
             redirects: stmtRedirects,
+            cwd: cwdState ?? baseCtx.cwd,
           });
         }
-        walk(stmt.command);
+        if (stmt.background) {
+          // Background jobs run async in a subshell: cd cannot leak out.
+          isolated(() => walk(stmt.command));
+        } else {
+          walk(stmt.command);
+        }
         break;
       }
 
-      case "Pipeline":
       case "AndOr": {
-        for (const cmd of (node as Pipeline).commands) {
+        // && and || are followed sequentially (by-design simplification):
+        // a cd anywhere in the chain affects everything after it.
+        for (const cmd of (node as AndOr).commands) {
           walk(cmd);
+        }
+        break;
+      }
+
+      case "Pipeline": {
+        // Each pipeline segment runs in its own subshell in bash.
+        for (const cmd of (node as Pipeline).commands) {
+          isolated(() => walk(cmd));
         }
         break;
       }
@@ -130,29 +229,51 @@ export function walkBash(command: string): WalkResult {
         
         // Push the command AFTER extracting nested commands
         // Skip only if the command is ENTIRELY a dynamic substitution with no other parts
-        // e.g., $(echo $(rm /)) - skip, but $(echo rm) file - keep
-        if (cmd.name?.text && !(isEntirelyDynamicName && !hasOtherParts)) {
+        // e.g., $(echo $(rm /)) - skip, but $(echo rm) file - keep.
+        // Nameless commands are kept when they carry redirects (e.g. a bare
+        // "> file"): the redirect target must be path-checked.
+        const nameValue = wordValue(cmd.name);
+        if ((nameValue || cmdRedirects.length > 0) && !(isEntirelyDynamicName && !hasOtherParts)) {
           const args: string[] = [];
           const dynamicIndices = new Set<number>();
           for (let i = 0; i < (cmd.suffix ?? []).length; i++) {
             const w = cmd.suffix[i];
-            args.push(w.text);
+            args.push(wordValue(w));
             if (isDynamicWord(w)) {
               dynamicIndices.add(i);
             }
           }
-          commands.push({
-            name: cmd.name?.text,
+          const found: FoundCommand = {
+            name: nameValue || undefined,
             args,
             dynamicIndices,
             redirects: cmdRedirects,
+            cwd: cwdState ?? baseCtx.cwd,
+          };
+          commands.push(found);
+          // Update the tracked cwd for everything after this cd.
+          if (found.name === "cd") {
+            applyCd(found);
+          }
+        }
+        break;
+      }
+
+      case "Subshell": {
+        // (...) runs in a subshell: cd inside never leaks out.
+        const body = (node as { body: CompoundList }).body;
+        if (body?.commands) {
+          isolated(() => {
+            for (const stmt of body.commands) {
+              walk(stmt);
+            }
           });
         }
         break;
       }
 
-      case "Subshell":
       case "BraceGroup": {
+        // { ...; } runs in the current shell: state flows through.
         const body = (node as { body: CompoundList }).body;
         if (body?.commands) {
           for (const stmt of body.commands) {
@@ -230,8 +351,9 @@ export function walkBash(command: string): WalkResult {
         const funcNode = node as { name: Word; body: Node; redirects: Redirect[] };
         // Walk the function name
         walkWord(funcNode.name);
-        // Walk the body
-        walk(funcNode.body);
+        // Walk the body — a definition does not execute, so its cd cannot
+        // leak into following commands. Isolated.
+        isolated(() => walk(funcNode.body));
         // Walk redirects
         for (const redirect of funcNode.redirects) {
           if (redirect.target) {
@@ -250,8 +372,8 @@ export function walkBash(command: string): WalkResult {
         if (coprocNode.name) {
           walkWord(coprocNode.name);
         }
-        // Walk the body
-        walk(coprocNode.body);
+        // Walk the body — coproc runs async in a subshell: isolated.
+        isolated(() => walk(coprocNode.body));
         // Walk redirects
         for (const redirect of coprocNode.redirects) {
           if (redirect.target) {
@@ -363,10 +485,12 @@ export function walkBash(command: string): WalkResult {
    */
   function walkCommandOrProcessSubstitution(part: CommandExpansionPart | ProcessSubstitutionPart): void {
     if (part.script) {
-      // Walk the inner script
-      for (const stmt of part.script.commands) {
-        walk(stmt);
-      }
+      // Command/process substitutions run in a subshell context: isolated.
+      isolated(() => {
+        for (const stmt of part.script!.commands) {
+          walk(stmt);
+        }
+      });
     }
   }
 
@@ -534,6 +658,41 @@ function isDynamicWord(word: Word): boolean {
   });
 }
 
+/**
+ * Compute a word's value with bash quoting semantics: quotes are syntax,
+ * not content. Literal / single-quoted / ANSI-C parts contribute their
+ * clean value; double-quoted / locale parts recurse into their children
+ * (splicing, e.g. pre"fix"post -> prefixpost); dynamic parts (expansions,
+ * substitutions, globs) contribute their raw text — the word is still
+ * flagged dynamic via its parts, so downstream skipping is unaffected.
+ */
+function partValue(part: WordPart | DoubleQuotedChild): string {
+  switch (part.type) {
+    case "Literal":
+    case "SingleQuoted":
+    case "AnsiCQuoted":
+      return part.value;
+    default:
+      return part.text;
+  }
+}
+
+function wordValue(word: Word | undefined): string {
+  if (!word) return "";
+  if (!word.parts || word.parts.length === 0) return word.text;
+  let out = "";
+  for (const part of word.parts) {
+    if (part.type === "DoubleQuoted" || part.type === "LocaleString") {
+      for (const child of part.parts) {
+        out += partValue(child);
+      }
+    } else {
+      out += partValue(part);
+    }
+  }
+  return out;
+}
+
 function extractRedirects(redirects: Redirect[] | undefined): FoundRedirect[] {
   if (!redirects) return [];
 
@@ -541,7 +700,7 @@ function extractRedirects(redirects: Redirect[] | undefined): FoundRedirect[] {
     const op = r.operator;
     return {
       operator: op,
-      target: r.target?.text ?? "",
+      target: r.target ? wordValue(r.target) : "",
       isInput: op === "<" || op === "<<" || op === "<<<",
       isOutput: op === ">" || op === ">>" || op === ">&" || op === "&>" || op === "&>>" || op === ">|",
     };

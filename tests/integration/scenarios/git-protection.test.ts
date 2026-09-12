@@ -30,4 +30,35 @@ describe("git protection scenarios", () => {
     const result = checkBash("cp file.txt vendor/lib/.git/HEAD", config);
     assert.strictEqual(result.action, "ask");
   });
+
+  describe("force push protection", () => {
+    it("should ask for git push --force", () => {
+      const result = checkBash("git push --force origin main", config);
+      assert.strictEqual(result.action, "ask");
+      assert.strictEqual(result.reason, "Force push rewrites history");
+    });
+
+    it("should ask for git push -f", () => {
+      const result = checkBash("git push -f origin main", config);
+      assert.strictEqual(result.action, "ask");
+      assert.strictEqual(result.reason, "Force push rewrites history");
+    });
+
+    it("should ask for git push --force-with-lease", () => {
+      const result = checkBash("git push --force-with-lease origin main", config);
+      assert.strictEqual(result.action, "ask");
+      assert.strictEqual(result.reason, "Force push rewrites history");
+    });
+
+    it("should ask for bare git push --force-with-lease", () => {
+      const result = checkBash("git push --force-with-lease", config);
+      assert.strictEqual(result.action, "ask");
+      assert.strictEqual(result.reason, "Force push rewrites history");
+    });
+
+    it("should allow normal git push", () => {
+      const result = checkBash("git push origin main", config);
+      assert.strictEqual(result.action, "allow");
+    });
+  });
 });

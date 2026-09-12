@@ -14,6 +14,7 @@ export type { SanityConfig, Action, CommandConfig, ToolParamCheck, ToolsConfig }
 
 // Tool-call checking
 export { checkToolCall, buildToolDetails } from "./tool-checker.js";
+export { rewritePosixTmpPath, rewriteToolPathParam } from "./tmp-rewrite.js";
 
 // High-level checkers
 export { checkRead } from "./checker-read.js";
