@@ -53,6 +53,7 @@ export function getDefaultContext(): PathContext {
     home: os.homedir(),
     tmpdir: os.tmpdir(),
     repo: detectRepo(),
+    platform: process.platform,
   };
 }
 
@@ -66,9 +67,12 @@ export function getDefaultContext(): PathContext {
  * @param normalizedPath - The already-normalized file path
  * @param pattern - The preprocessed glob pattern from config
  */
-export function matchesGlob(normalizedPath: string, pattern: string): boolean {
-  // picomatch with dot:true properly handles hidden directories
-  return picomatch.isMatch(normalizedPath, pattern, { dot: true });
+export function matchesGlob(normalizedPath: string, pattern: string, platform?: NodeJS.Platform): boolean {
+  // Windows filesystems are case-insensitive, so matching must be too.
+  return picomatch.isMatch(normalizedPath, pattern, {
+    dot: true,
+    nocase: (platform ?? process.platform) === "win32",
+  });
 }
 
 /**
@@ -92,7 +96,7 @@ export function checkPathPermission(
   // Check each override in order (last match wins)
   for (const override of permission.overrides) {
     for (const pattern of override.path) {
-      if (matchesGlob(normalizedFilePath, pattern)) {
+      if (matchesGlob(normalizedFilePath, pattern, context.platform)) {
         result = {
           action: override.action,
           reason: override.reason,

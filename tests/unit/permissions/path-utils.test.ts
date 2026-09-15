@@ -1,10 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import * as os from "node:os";
 import picomatch from "picomatch";
 import {
   preprocessConfigPattern,
-  stripDriveLetter,
+  preprocessRuntimePath,
+  canonicalizeDrive,
   type PathContext,
 } from "../../../src/path-utils.js";
 
@@ -13,6 +13,8 @@ const testContext: PathContext = {
   home: "/home/user",
   repo: "/project",
   tmpdir: "/tmp",
+  // Pin POSIX semantics: generic tests must not depend on the host platform.
+  platform: "linux",
 };
 
 describe("preprocessConfigPattern", () => {
@@ -54,15 +56,39 @@ describe("preprocessConfigPattern", () => {
     assert.ok(result.includes("UNDEFINED") || result === "/file");
   });
 
-  it("should strip Windows drive letters", { skip: os.platform() !== 'win32' }, () => {
-    const result = preprocessConfigPattern("C:\\Users\\file", testContext);
-    assert.strictEqual(result, "/Users/file");
+  it("should canonicalize Windows drive letters to /x/ form", () => {
+    const result = preprocessConfigPattern("C:\\Users\\file", { ...testContext, platform: "win32" as const });
+    assert.strictEqual(result, "/c/Users/file");
   });
 
-  it("should normalize bare drive roots to /", { skip: os.platform() !== 'win32' }, () => {
-    assert.strictEqual(preprocessConfigPattern("C:/", testContext), "/");
-    assert.strictEqual(preprocessConfigPattern("C:\\", testContext), "/");
-    assert.strictEqual(stripDriveLetter("C:"), "/");
+  it("should normalize bare drive roots to /x", () => {
+    const win32 = { ...testContext, platform: "win32" as const };
+    assert.strictEqual(preprocessConfigPattern("C:/", win32), "/c");
+    assert.strictEqual(preprocessConfigPattern("C:\\", win32), "/c");
+    assert.strictEqual(canonicalizeDrive("C:"), "/c");
+  });
+
+  it("should keep distinct drives distinct", () => {
+    const win32 = { ...testContext, platform: "win32" as const };
+    assert.notStrictEqual(
+      preprocessConfigPattern("C:\\data", win32),
+      preprocessConfigPattern("D:\\data", win32),
+    );
+  });
+
+  it("should convert git-bash drive input on win32 only", () => {
+    const win = preprocessRuntimePath("/c/Users/file", { ...testContext, platform: "win32" as const });
+    const lin = preprocessRuntimePath("/c/Users/file", { ...testContext, platform: "linux" });
+    assert.strictEqual(win, "/c/Users/file"); // canonical after C:/ conversion
+    assert.strictEqual(lin, "/c/Users/file"); // untouched POSIX path
+  });
+
+  it("canonicalizeDrive should be idempotent and leave non-drive paths alone", () => {
+    assert.strictEqual(canonicalizeDrive("C:/Users"), "/c/Users");
+    assert.strictEqual(canonicalizeDrive("d:/data"), "/d/data");
+    assert.strictEqual(canonicalizeDrive("/c/Users"), "/c/Users");
+    assert.strictEqual(canonicalizeDrive("/etc/passwd"), "/etc/passwd");
+    assert.strictEqual(canonicalizeDrive("//server/share"), "//server/share");
   });
 
   it("should normalize trailing slashes", () => {

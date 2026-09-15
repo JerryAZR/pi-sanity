@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Git-bash drive paths were not recognized on Windows.** `read /c/Users/.../.aws/credentials` was allowed because `/c/...` didn't resolve to a drive path (pi core's tools convert it and would read the real file). `/x/...` input is now converted to native `X:/...` at the input boundary (win32 only) — for tool paths, bash args, redirects, and `cd` targets.
+- **Case variants didn't match on Windows.** `C:\USERS\JERRY\...` failed to match `C:\Users\Jerry\...` patterns. Matching is now case-insensitive on win32.
+- **Drive-letter stripping conflated drives.** Allow rules leaked to mirrored paths on other drives (`D:\<same-subpath>` inherited C:\'s CWD write-allow). Matching now uses a canonical drive-preserving form (`C:\x` → `/c/x`), so `/c/file` ≠ `/d/file`.
+- **`cd` into a drive root could mis-resolve later relative paths** against the process CWD (bare `C:` drive-relative artifact). Drive roots keep their slash in native form.
+- **`cd /tmp`-style targets were drive-anchored to `C:\tmp`.** POSIX-rooted paths (`/etc`, `/tmp`) are MSYS/Git-Bash mounts on Windows, not `C:\`-rooted; they now stay drive-less everywhere (tracked cwd, args, patterns), which also means `C:\tmp` is correctly no longer treated as a temp dir.
+- **`cd` targets were env-expanded even when single-quoted.** `cd '$DIR'` tracked `$DIR`'s runtime value; bash treats it as a literal directory name. Static targets are no longer env-expanded (unquoted `cd $DIR` was already untrackable).
+
+### Changed
+- **Internal path model documented and enforced:** native drive form is the standard representation; the canonical `/x/` form exists only at the match boundary, and exactly one function (`preprocessPath`) converts input paths in all sites. `stripDriveLetter` → `canonicalizeDrive`; `preprocessPath` gains a `canonicalize` option (the bash walker keeps tracked cwd native); `PathContext` gains an optional `platform` field, which now also selects the `win32`/`posix` path implementation so win32 behavior is testable on any host.
+
 ## [0.6.0] - 2026-09-12
 
 ### Added

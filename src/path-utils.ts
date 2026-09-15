@@ -4,13 +4,15 @@
  * No checking logic - pure preprocessing only
  */
 
-import { normalize, resolve, isAbsolute, posix } from "node:path";
+import { posix, win32 } from "node:path";
 
 export interface PathContext {
   cwd: string;
   home: string;
   repo?: string;
   tmpdir: string;
+  /** Target platform for win32-specific handling (default: process.platform) */
+  platform?: NodeJS.Platform;
 }
 
 export interface PreprocessOptions {
@@ -24,6 +26,9 @@ export interface PreprocessOptions {
   resolveRelative?: boolean;
   /** Normalize path separators (default: "forward" for cross-platform) */
   separator?: "native" | "forward";
+  /** Canonicalize drive letters to /x/ form for matching (default: true).
+   * Consumers that need native paths (e.g. cwd tracking) pass false. */
+  canonicalize?: boolean;
 }
 
 /** Default options for config pattern preprocessing */
@@ -88,18 +93,37 @@ export function normalizeSeparators(input: string): string {
   return input.replace(/\\/g, "/");
 }
 
+/** Native win32 drive prefix: "C:" at the start of a path (capture: letter). */
+export const DRIVE_PREFIX_RE = /^([a-zA-Z]):/;
+
+/** Native absolute win32 drive path: "C:/..." or "C:\...". */
+export const DRIVE_ABS_RE = /^[a-zA-Z]:[\\/]/;
+
+/** Bare win32 drive root after separator normalization: "C:/". */
+export const DRIVE_ROOT_RE = /^[a-zA-Z]:\/$/;
+
 /**
- * Strip Windows drive letters to make paths consistent across platforms.
- * C:/path/to/file -> /path/to/file
- * D:/data/file.txt -> /data/file.txt
- * 
- * This allows patterns like slash-star-star-slash-node_modules to match on both Unix and Windows.
- * Warning: this means C:/file and D:/file become the same path (/file).
+ * Git-bash drive path pattern: /c/... or /c (single letter + slash or end).
+ * Deliberately does not match /tmp/... or other multi-char segments.
  */
-export function stripDriveLetter(input: string): string {
-  // Match Windows drive letter pattern (e.g., C:, D:, etc.)
-  // "C:/path" -> "/path"; a bare drive root "C:" or "C:/" -> "/"
-  return input.replace(/^[a-zA-Z]:(?=\/)/, "").replace(/^[a-zA-Z]:$/, "/");
+const GIT_BASH_DRIVE_RE = /^\/([a-zA-Z])(\/|$)/;
+
+/**
+ * Convert a git-bash drive path to native win32 form: /c/Users -> C:/Users.
+ * Pure string transform; callers gate on platform === "win32".
+ */
+export function convertGitBashDrivePath(input: string): string {
+  return input.replace(GIT_BASH_DRIVE_RE, (_m, drive: string) => `${drive.toUpperCase()}:/`);
+}
+
+/**
+ * Canonicalize a native win32 drive prefix to /x/ form for matching.
+ * C:/path -> /c/path; C: -> /c. Idempotent; leaves /x/..., POSIX, and UNC
+ * paths untouched. Unlike simple drive stripping, distinct drives stay
+ * distinct (/c/file != /d/file).
+ */
+export function canonicalizeDrive(input: string): string {
+  return input.replace(DRIVE_PREFIX_RE, (_m, drive: string) => `/${drive.toLowerCase()}`);
 }
 
 /**
@@ -114,7 +138,14 @@ export function preprocessPath(
   options: PreprocessOptions = {},
 ): string {
   const opts = { ...RUNTIME_DEFAULTS, ...options };
+  const platform = context.platform ?? process.platform;
   let result = input;
+
+  // Step 0: Convert git-bash drive input (/c/...) to native form (win32 only).
+  // This is the input boundary: /c/... and C:\... denote the same path.
+  if (platform === "win32") {
+    result = convertGitBashDrivePath(result);
+  }
 
   // Step 1: Expand tilde
   if (opts.expandTilde) {
@@ -131,26 +162,36 @@ export function preprocessPath(
     result = expandEnvVars(result);
   }
 
-  // Step 4: Resolve relative paths to absolute
-  if (opts.resolveRelative && !isAbsolute(result)) {
-    result = resolve(context.cwd, result);
+  // Steps 4-5: Resolve and normalize with form-appropriate semantics.
+  // Drive-letter and UNC paths use the platform's rules. Root-relative POSIX
+  // paths (/etc, /tmp) stay drive-less: on win32 they are MSYS/Git-Bash
+  // mounts, NOT C:\-rooted, so drive-anchoring them would be wrong. Relative
+  // paths resolve against the cwd using the cwd's own semantics.
+  const isPosixForm = (p: string): boolean => p.startsWith("/") && !p.startsWith("//");
+  const posixForm = isPosixForm(result) || (!DRIVE_PREFIX_RE.test(result) && isPosixForm(context.cwd));
+  const impl = posixForm || platform !== "win32" ? posix : win32;
+  const absolute = posixForm ? result.startsWith("/") : impl.isAbsolute(result);
+  if (opts.resolveRelative && !absolute) {
+    result = impl.resolve(context.cwd, result);
   }
-
-  // Step 5: Normalize path (handle . and ..)
-  result = normalize(result);
+  result = impl.normalize(result);
 
   // Step 6: Normalize separators (forward slashes for cross-platform)
   if (opts.separator === "forward") {
     result = normalizeSeparators(result);
   }
 
-  // Step 7: Strip Windows drive letters for cross-platform consistency
-  // C:/path becomes /path; a bare drive root (C: or C:/) becomes /
-  result = stripDriveLetter(result);
+  // Step 7: Canonicalize win32 drive letters for matching.
+  // C:/path becomes /c/path; a bare drive root (C: or C:/) becomes /c.
+  // Distinct drives stay distinct (/c/file != /d/file).
+  if (opts.canonicalize !== false) {
+    result = canonicalizeDrive(result);
+  }
 
-  // Step 8: Strip trailing slashes (except for root "/")
-  // This ensures consistent behavior across platforms
-  if (result.length > 1 && result.endsWith("/")) {
+  // Step 8: Strip trailing slashes (except for root "/" and win32 drive
+  // roots like "C:/", which must keep their slash: a bare "C:" is a
+  // drive-RELATIVE path and would mis-resolve against the process cwd)
+  if (result.length > 1 && result.endsWith("/") && !DRIVE_ROOT_RE.test(result)) {
     result = result.slice(0, -1);
   }
 

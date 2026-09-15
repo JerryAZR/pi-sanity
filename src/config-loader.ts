@@ -35,7 +35,11 @@ function createConfigContext(): PathContext {
     cwd: process.cwd(),
     home: os.homedir(),
     tmpdir: os.tmpdir(),
+    // Config patterns are preprocessed at load time, before any repo is
+    // known: {{REPO}} in patterns falls back to cwd. (Runtime paths use
+    // getDefaultContext, which does run detectRepo — known divergence.)
     repo: undefined,
+    platform: process.platform,
   };
 }
 

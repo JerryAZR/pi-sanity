@@ -26,6 +26,7 @@
 import * as path from "node:path";
 import type { Action } from "./config-types.js";
 import { stricterAction } from "./action-utils.js";
+import { normalizeSeparators } from "./path-utils.js";
 export interface PreCheckResult {
   action: Action;
   reason?: string;
@@ -102,8 +103,8 @@ export function matchesPattern(value: string, pattern: string): boolean {
       matches = value === parsed.pattern;
       break;
     case "glob": {
-      const normalizedValue = value.replace(/\\/g, "/");
-      const normalizedPattern = parsed.pattern.replace(/\\/g, "/");
+      const normalizedValue = normalizeSeparators(value);
+      const normalizedPattern = normalizeSeparators(parsed.pattern);
       // @ts-ignore - matchesGlob is available in Node 22+
       matches = path.matchesGlob(normalizedValue, normalizedPattern);
       break;

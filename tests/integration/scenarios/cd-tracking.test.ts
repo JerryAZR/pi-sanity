@@ -99,6 +99,18 @@ describe("cd tracking scenarios", () => {
       const result = checkBash("cd -L; rm x.txt", config);
       assert.strictEqual(result.action, "ask");
     });
+
+    it("should treat single-quoted cd targets literally (no env expansion)", () => {
+      // bash does not expand $VAR inside single quotes: the target is a
+      // literal directory named $PI_SANITY_CD_TEST_DIR, relative to CWD.
+      process.env.PI_SANITY_CD_TEST_DIR = "/etc";
+      try {
+        const result = checkBash("cd '$PI_SANITY_CD_TEST_DIR'; rm x.txt", config);
+        assert.strictEqual(result.action, "allow");
+      } finally {
+        delete process.env.PI_SANITY_CD_TEST_DIR;
+      }
+    });
   });
 
   describe("untrackable cd fallback", () => {

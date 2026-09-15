@@ -43,7 +43,7 @@ import type {
   AndOr,
   ParseError,
 } from "unbash";
-import { preprocessRuntimePath, type PathContext } from "./path-utils.js";
+import { preprocessPath, DRIVE_ABS_RE, type PathContext } from "./path-utils.js";
 
 export interface WalkResult {
   commands: FoundCommand[];
@@ -100,7 +100,7 @@ export function walkBash(command: string, context?: PathContext): WalkResult {
 
   /** A syntactically absolute target (POSIX root, ~, or Windows drive). */
   function isAbsoluteTarget(t: string): boolean {
-    return t.startsWith("/") || t.startsWith("~") || /^[a-zA-Z]:[\\/]/.test(t);
+    return t.startsWith("/") || t.startsWith("~") || DRIVE_ABS_RE.test(t);
   }
 
   /** Update the tracked cwd for a `cd` command that is about to run. */
@@ -136,7 +136,10 @@ export function walkBash(command: string, context?: PathContext): WalkResult {
       return; // relative target while untrackable: stay untrackable
     }
     const effective = cwdState ?? baseCtx.cwd;
-    cwdState = preprocessRuntimePath(target, { ...baseCtx, cwd: effective });
+    // Tracked cwd is kept in NATIVE form (canonicalize: false): it feeds
+    // node:path resolution in the checker, not glob matching. The git-bash
+    // /c/ input conversion still applies (win32) so both cd spellings work.
+    cwdState = preprocessPath(target, { ...baseCtx, cwd: effective }, { canonicalize: false, expandEnvVars: false });
   }
 
   function walk(node: Node | Script | null): void {
