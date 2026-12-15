@@ -64,6 +64,27 @@ describe("walkBash", () => {
       const result = walkBash("> output.txt");
       assert.ok(result.commands.length >= 0);
     });
+
+    it("should not treat fd duplication 2>&1 as a file output", () => {
+      const result = walkBash("pi --version 2>&1");
+      const redirect = result.commands[0].redirects[0];
+      assert.strictEqual(redirect.operator, ">&");
+      assert.strictEqual(redirect.target, "1");
+      assert.strictEqual(redirect.isOutput, false);
+      assert.strictEqual(redirect.isInput, false);
+    });
+
+    it("should not treat fd close 2>&- as a file output", () => {
+      const result = walkBash("echo hi 2>&-");
+      assert.strictEqual(result.commands[0].redirects[0].isOutput, false);
+    });
+
+    it("should still treat >& file as a file output", () => {
+      const result = walkBash("echo hi >& out.txt");
+      const redirect = result.commands[0].redirects[0];
+      assert.strictEqual(redirect.isOutput, true);
+      assert.strictEqual(redirect.target, "out.txt");
+    });
   });
 
   describe("subshells", () => {

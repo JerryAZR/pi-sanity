@@ -201,6 +201,16 @@ describe("checkBash with default config", () => {
       const result = checkBash("echo test >/etc/file", config);
       assert.strictEqual(result.action, "deny");
     });
+
+    it("should allow fd duplication 2>&1 regardless of cwd", () => {
+      const result = checkBash("cd ~ && pi --version 2>&1", config);
+      assert.strictEqual(result.action, "allow");
+    });
+
+    it("should still check non-fd >& file against write permissions", () => {
+      const result = checkBash("cd ~ && echo test >& out.txt", config);
+      assert.strictEqual(result.action, "ask");
+    });
   });
 
   describe("dangerous commands in nested contexts", () => {

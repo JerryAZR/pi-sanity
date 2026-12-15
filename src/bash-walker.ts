@@ -696,16 +696,28 @@ function wordValue(word: Word | undefined): string {
   return out;
 }
 
+/**
+ * True when a `>&` target names a file descriptor (dup or close), not a file.
+ * `2>&1` duplicates fd 1; `2>&-` closes fd 2. Only `>& <word>` with a
+ * non-fd word is the (legacy) stdout+stderr-to-file redirect.
+ */
+function isFdDupTarget(target: string): boolean {
+  return target === "-" || /^\d+$/.test(target);
+}
+
 function extractRedirects(redirects: Redirect[] | undefined): FoundRedirect[] {
   if (!redirects) return [];
 
   return redirects.map((r) => {
     const op = r.operator;
+    const target = r.target ? wordValue(r.target) : "";
     return {
       operator: op,
-      target: r.target ? wordValue(r.target) : "",
+      target,
       isInput: op === "<" || op === "<<" || op === "<<<",
-      isOutput: op === ">" || op === ">>" || op === ">&" || op === "&>" || op === "&>>" || op === ">|",
+      isOutput:
+        op === ">" || op === ">>" || op === "&>" || op === "&>>" || op === ">|" ||
+        (op === ">&" && !isFdDupTarget(target)),
     };
   });
 }
