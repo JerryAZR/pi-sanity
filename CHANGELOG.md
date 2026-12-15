@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-15
+
+### Fixed
+- **File-descriptor duplication redirects no longer trigger write checks.** `>&` redirects were treated as output writes to the target name, so `pi --version 2>&1` was checked as a write to path `1` (and asked for confirmation once a tracked `cd` resolved it under `$HOME`). Numeric and `-` targets are fd duplication/close, not paths; `>& file` is still checked as an output write.
+
+## [0.6.1] - 2026-09-15
+
 ### Fixed
 - **Git-bash drive paths were not recognized on Windows.** `read /c/Users/.../.aws/credentials` was allowed because `/c/...` didn't resolve to a drive path (pi core's tools convert it and would read the real file). `/x/...` input is now converted to native `X:/...` at the input boundary (win32 only) — for tool paths, bash args, redirects, and `cd` targets.
 - **Case variants didn't match on Windows.** `C:\USERS\JERRY\...` failed to match `C:\Users\Jerry\...` patterns. Matching is now case-insensitive on win32.
