@@ -27,6 +27,11 @@ function toGitBash(p: string): string {
   return "/" + p[0].toLowerCase() + p.slice(2).replace(/\\/g, "/");
 }
 
+/** A drive letter different from the one holding the given path. */
+function otherDrive(p: string): string {
+  return p[0].toLowerCase() === "c" ? "D" : "C";
+}
+
 const ctx: PathContext = {
   cwd,
   home,
@@ -56,12 +61,12 @@ describe("windows path representations", { skip: !isWindows }, () => {
 
   describe("different drives are different paths", () => {
     it("should not extend CWD write-allow to a mirrored path on another drive", () => {
-      const mirrored = "D:" + cwd.slice(2) + "\\evil.txt";
+      const mirrored = `${otherDrive(cwd)}:` + cwd.slice(2) + "\\evil.txt";
       assert.strictEqual(checkWrite(mirrored, config, ctx).action, "deny");
     });
 
     it("should not extend home-ask to a mirrored path on another drive", () => {
-      const mirrored = "D:" + cred.slice(2);
+      const mirrored = `${otherDrive(cred)}:` + cred.slice(2);
       assert.strictEqual(checkRead(mirrored, config, ctx).action, "allow");
     });
   });
