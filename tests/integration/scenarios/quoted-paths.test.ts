@@ -1,6 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
+import * as os from "node:os";
 import { checkBash, loadDefaultConfig } from "../../../src/index.js";
+
+const isWindows = os.platform() === "win32";
 
 /**
  * Quoted-path security: quotes are shell syntax, not path content.
@@ -45,7 +48,9 @@ describe("quoted path scenarios", () => {
     assert.strictEqual(result.action, "allow");
   });
 
-  it("should deny Windows-style quoted system path", () => {
+  // On POSIX, C:/... is a literal relative filename, not a system path;
+  // only win32 resolves drive-absolute paths.
+  it("should deny Windows-style quoted system path", { skip: !isWindows }, () => {
     const result = checkBash('rm "C:/Windows/system32/config"', config);
     assert.strictEqual(result.action, "deny");
   });

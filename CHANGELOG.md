@@ -7,10 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.6.2] - 2026-12-15
+## [0.6.3] - 2026-12-15
 
 ### Fixed
 - **File-descriptor duplication redirects no longer trigger write checks.** `>&` redirects were treated as output writes to the target name, so `pi --version 2>&1` was checked as a write to path `1` (and asked for confirmation once a tracked `cd` resolved it under `$HOME`). Numeric and `-` targets are fd duplication/close, not paths; `>& file` is still checked as an output write.
+- **Windows drive-path test failed on Linux CI.** `rm "C:/Windows/system32/config"` is a literal relative path on POSIX; the case is now win32-only.
+
+### Changed
+- **Lockfile resolves `unbash` from registry.npmjs.org** (was registry.npmmirror.com), so npm >= 11.6 no longer refuses `npm ci` with EALLOWREMOTE during release.
 
 ## [0.6.1] - 2026-09-15
 
